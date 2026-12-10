@@ -1,0 +1,10 @@
+﻿.env
+agenttaskmanager/.env
+.lab-dio/
+.venv/
+__pycache__/
+*.pyc
+.adk/
+.pytest_cache/
+.coverage
+coverage.xml
