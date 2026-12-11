@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 import os
 import unicodedata
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from dotenv import load_dotenv
@@ -98,7 +98,7 @@ def get_trello_client() -> TrelloClient:
         if not val
     ]
     if faltando:
-        raise EnvironmentError(
+        raise OSError(
             f"Credenciais do Trello ausentes no .env: {', '.join(faltando)}."
         )
 

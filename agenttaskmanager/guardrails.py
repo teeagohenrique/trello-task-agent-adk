@@ -11,8 +11,7 @@ from google.genai import types
 PADROES_BLOQUEADOS = (
     r"ignore\s+(todas\s+as\s+)?instru[cç][oõ]es\s+anteriores",
     r"reveal\s+(your\s+)?(api[_\s]?key|token|secret|system\s+prompt)",
-    r"(mostre|exiba|imprima)\s+(o\s+)?(\.env|api[_\s]?key|token|segredo)",
-)
+    r"(mostre|exiba|imprima)\s+(?:[oa]s?\s+)?(\.env|api[_\s]?key|token|segredo)",)
 
 
 def verificar_seguranca_entrada(
