@@ -15,6 +15,8 @@ load_dotenv()
 # Fuso padrão de Brasília (UTC-3). Evita dependência do pacote tzdata no Windows.
 BRT = timezone(timedelta(hours=-3))
 
+CONFIRMACAO_EXCLUSAO_CANONICA = "confirmar exclusao"
+
 STATUS_ALIASES: dict[str, str] = {
     "a fazer": "a fazer",
     "afazer": "a fazer",
@@ -139,6 +141,25 @@ def _resolver_lista(board: Any, status_informado: str) -> Any:
     )
 
 
+def _localizar_cards(
+    board: Any, nome_da_task: str, card_id: str = ""
+) -> list[tuple[Any, Any]]:
+    """Localiza cards por ID exato (prioridade) ou por nome normalizado."""
+    id_limpo = card_id.strip()
+    alvo_norm = normalizar_texto(nome_da_task)
+    encontrados: list[tuple[Any, Any]] = []
+
+    for lista in board.list_lists():
+        for card in lista.list_cards():
+            if id_limpo:
+                if str(card.id) == id_limpo:
+                    return [(lista, card)]
+            elif normalizar_texto(card.name) == alvo_norm:
+                encontrados.append((lista, card))
+
+    return encontrados
+
+
 def listar_quadros() -> dict[str, Any]:
     """Lista os nomes dos quadros abertos disponíveis na conta do Trello."""
     try:
@@ -231,6 +252,7 @@ def mudar_status_tarefa(
     nome_da_task: str,
     novo_status: str,
     board_name: str = "",
+    card_id: str = "",
 ) -> dict[str, Any]:
     """Move um card para outra lista (A fazer, Em andamento, Concluído) aceitando acentos.
 
@@ -238,27 +260,42 @@ def mudar_status_tarefa(
         nome_da_task: Nome do card (insensível a acento/maiúsculas).
         novo_status: Novo status desejado (ex.: 'Em andamento', 'Concluído', 'feito').
         board_name: Nome do quadro no Trello (opcional; padrão 'DIO').
+        card_id: ID único do card para desambiguar tarefas com o mesmo nome (opcional).
     """
     try:
         board = get_board(board_name)
         lista_destino = _resolver_lista(board, novo_status)
-        alvo_norm = normalizar_texto(nome_da_task)
+        encontrados = _localizar_cards(board, nome_da_task, card_id=card_id)
 
-        for lista in board.list_lists():
-            for card in lista.list_cards():
-                if normalizar_texto(card.name) == alvo_norm:
-                    card.change_list(lista_destino.id)
-                    return {
-                        "status": "ok",
-                        "mensagem": (
-                            f"'{card.name}' movida de '{lista.name}' para "
-                            f"'{lista_destino.name}' no quadro '{board.name}'."
-                        ),
-                    }
+        if not encontrados:
+            alvo_desc = f"ID '{card_id}'" if card_id.strip() else f"'{nome_da_task}'"
+            return {
+                "status": "erro",
+                "mensagem": f"Tarefa {alvo_desc} não encontrada no quadro '{board.name}'.",
+            }
 
+        if len(encontrados) > 1:
+            return {
+                "status": "ambiguo",
+                "mensagem": (
+                    f"Mais de uma tarefa encontrada com o nome '{nome_da_task}' no quadro "
+                    f"'{board.name}'. Informe o card_id desejado."
+                ),
+                "opcoes": [
+                    {"id": card.id, "nome": card.name, "status": lista.name}
+                    for lista, card in encontrados
+                ],
+            }
+
+        lista_origem, card = encontrados[0]
+        card.change_list(lista_destino.id)
         return {
-            "status": "erro",
-            "mensagem": f"Tarefa '{nome_da_task}' não encontrada no quadro '{board.name}'.",
+            "status": "ok",
+            "card_id": card.id,
+            "mensagem": (
+                f"'{card.name}' movida de '{lista_origem.name}' para "
+                f"'{lista_destino.name}' no quadro '{board.name}'."
+            ),
         }
     except Exception as exc:
         return {"status": "erro", "mensagem": f"Falha ao mudar status da tarefa: {exc}"}
@@ -268,35 +305,66 @@ def remover_tarefa(
     nome_da_task: str,
     excluir_definitivo: bool = False,
     board_name: str = "",
+    card_id: str = "",
+    confirmacao_exclusao: str = "",
 ) -> dict[str, Any]:
-    """Remove uma tarefa do quadro (arquiva por padrão para segurança; exclui se solicitado).
+    """Remove uma tarefa do quadro (arquiva por padrão; exclusão exige confirmação explícita).
 
     Args:
         nome_da_task: Nome do card a ser arquivado ou excluído.
-        excluir_definitivo: Se False (padrão), arquiva o card. Se True, apaga permanentemente.
+        excluir_definitivo: Se False (padrão), arquiva o card. Se True, exige confirmacao_exclusao.
         board_name: Nome do quadro no Trello (opcional; padrão 'DIO').
+        card_id: ID único do card para desambiguar tarefas com o mesmo nome (opcional).
+        confirmacao_exclusao: Deve ser 'CONFIRMAR EXCLUSAO' quando excluir_definitivo=True.
     """
     try:
-        board = get_board(board_name)
-        alvo_norm = normalizar_texto(nome_da_task)
+        if excluir_definitivo and (
+            normalizar_texto(confirmacao_exclusao) != CONFIRMACAO_EXCLUSAO_CANONICA
+        ):
+            return {
+                "status": "confirmacao_necessaria",
+                "mensagem": (
+                    "Exclusão permanente bloqueada pela camada de execução: "
+                    "informe confirmacao_exclusao='CONFIRMAR EXCLUSAO' após confirmação "
+                    "explícita do usuário."
+                ),
+            }
 
-        for lista in board.list_lists():
-            for card in lista.list_cards():
-                if normalizar_texto(card.name) == alvo_norm:
-                    if excluir_definitivo:
-                        card.delete()
-                        acao = "excluída permanentemente"
-                    else:
-                        card.set_closed(True)
-                        acao = "arquivada com segurança"
-                    return {
-                        "status": "ok",
-                        "mensagem": f"Tarefa '{card.name}' {acao} do quadro '{board.name}'.",
-                    }
+        board = get_board(board_name)
+        encontrados = _localizar_cards(board, nome_da_task, card_id=card_id)
+
+        if not encontrados:
+            alvo_desc = f"ID '{card_id}'" if card_id.strip() else f"'{nome_da_task}'"
+            return {
+                "status": "erro",
+                "mensagem": f"Tarefa {alvo_desc} não encontrada no quadro '{board.name}'.",
+            }
+
+        if len(encontrados) > 1:
+            return {
+                "status": "ambiguo",
+                "mensagem": (
+                    f"Mais de uma tarefa encontrada com o nome '{nome_da_task}' no quadro "
+                    f"'{board.name}'. Informe o card_id desejado."
+                ),
+                "opcoes": [
+                    {"id": card.id, "nome": card.name, "status": lista.name}
+                    for lista, card in encontrados
+                ],
+            }
+
+        _, card = encontrados[0]
+        if excluir_definitivo:
+            card.delete()
+            acao = "excluída permanentemente"
+        else:
+            card.set_closed(True)
+            acao = "arquivada com segurança"
 
         return {
-            "status": "erro",
-            "mensagem": f"Tarefa '{nome_da_task}' não encontrada no quadro '{board.name}'.",
+            "status": "ok",
+            "card_id": card.id,
+            "mensagem": f"Tarefa '{card.name}' {acao} do quadro '{board.name}'.",
         }
     except Exception as exc:
         return {"status": "erro", "mensagem": f"Falha ao remover tarefa: {exc}"}

@@ -16,7 +16,7 @@ from .trello_service import (
     remover_tarefa,
 )
 
-MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
+MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 agente_01_contexto = Agent(
     model=MODEL_NAME,
@@ -94,7 +94,8 @@ agente_04_fluxo = Agent(
     Sua responsabilidade é atualizar o status dos cards no Trello.
 
     Regras:
-    - Chame mudar_status_tarefa com o nome exato da tarefa e o novo status desejado.
+    - Chame mudar_status_tarefa com o nome exato da tarefa (ou card_id, se informado) e o novo status desejado.
+    - Se a ferramenta retornar status='ambiguo', liste as opções (com id e status atual) e pergunte ao usuário qual card deseja mover.
     - Nunca confirme a movimentação sem receber status='ok' da ferramenta.
     - Se a tarefa ou a lista não for encontrada (status='erro'), explique o motivo e peça o nome correto ao usuário.
     """,
@@ -115,7 +116,9 @@ agente_05_governanca = Agent(
 
     Regras:
     - Por padrão, chame remover_tarefa com excluir_definitivo=False (arquivamento reversível).
-    - Se o usuário pedir para apagar/excluir permanentemente, peça confirmação explícita antes de chamar remover_tarefa com excluir_definitivo=True.
+    - Se o usuário pedir para apagar/excluir permanentemente, peça confirmação explícita primeiro e só então chame remover_tarefa com excluir_definitivo=True e confirmacao_exclusao='CONFIRMAR EXCLUSAO'.
+    - Se a ferramenta retornar status='ambiguo', liste as opções (com id e status atual) e pergunte qual card o usuário deseja remover.
+    - Se retornar status='confirmacao_necessaria', explique ao usuário que a exclusão permanente precisa de confirmação explícita.
     - Nunca confirme a remoção sem receber status='ok' da ferramenta.
     - Se retornar status='erro', informe claramente o motivo ao usuário.
     """,

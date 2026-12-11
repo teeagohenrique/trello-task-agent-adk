@@ -8,11 +8,22 @@
 
 Agente conversacional em Python construído com **Google ADK**, **Gemini** e **py-trello** para organizar tarefas diárias em quadros do Trello a partir de uma conversa no `adk web`.
 
-Desenvolvido como entrega do Desafio Final do Bootcamp **Criando Agentes de IA (DIO)**, partindo da base da aula e evoluindo para uma arquitetura modular multi-agente com 100% de cobertura de testes unitários e versionamento semântico (**SemVer — `v1.0.0`**).
+Desenvolvido como entrega do Desafio Final do Bootcamp **Criando Agentes de IA (DIO)**, partindo da base da aula e evoluindo para uma arquitetura modular multi-agente com 100% de cobertura de testes unitários (com mocks) e versionamento semântico (**SemVer — `v1.1.0`**).
 
 ---
 
 ## Arquitetura Multi-Agente
+
+```mermaid
+flowchart TD
+    U["Usuário (adk web)"] --> G["Filtro de Entrada (before_model_callback)"]
+    G --> A0["00 · cockpit_orquestrador (root_agent)"]
+    A0 --> A1["01 · agente_01_contexto\n(get_temporal_context, listar_quadros)"]
+    A0 --> A2["02 · agente_02_captura\n(adicionar_tarefa)"]
+    A0 --> A3["03 · agente_03_radar [somente leitura]\n(listar_tarefas, listar_quadros)"]
+    A0 --> A4["04 · agente_04_fluxo\n(mudar_status_tarefa + card_id)"]
+    A0 --> A5["05 · agente_05_governanca\n(remover_tarefa + trava em código)"]
+```
 
 O sistema foi estruturado com um orquestrador (`00`) e 5 subagentes especialistas (`01` a `05`), separando responsabilidades de leitura, escrita e remoção segura:
 
@@ -25,7 +36,7 @@ O sistema foi estruturado com um orquestrador (`00`) e 5 subagentes especialista
 | **04** | `agente_04_fluxo` | Move cards entre `A fazer`, `Em andamento` e `Concluído` aceitando acentos e sinônimos | `mudar_status_tarefa` |
 | **05** | `agente_05_governanca` | Arquiva cards por padrão e exige confirmação explícita antes de exclusão definitiva | `remover_tarefa` |
 
-Todos os agentes contam com `before_model_callback` (`verificar_seguranca_entrada`) para bloquear tentativas de *prompt injection* e pedidos de exibição de credenciais antes da chamada ao modelo.
+Todos os agentes contam com `before_model_callback` (`verificar_seguranca_entrada`), uma **camada inicial de filtro determinístico por regex** que bloqueia tentativas explícitas de exposição de credenciais e *prompt injection* simples antes da chamada ao modelo (sem substituir controles de permissão na camada de execução).
 
 ---
 
@@ -33,11 +44,11 @@ Todos os agentes contam com `before_model_callback` (`verificar_seguranca_entrad
 
 1. **Correção do bug de data (`-1 dia`):** `normalizar_data_trello()` fixa o horário em `12:00:00-03:00` (BRT), evitando que a API do Trello interprete datas sem hora como `00:00 UTC` (que viravam `21:00` do dia anterior no Brasil).
 2. **Normalização de acentos e sinônimos:** `normalizar_texto()` + `STATUS_ALIASES` aceitam `"Concluído"` com acento e variações como `"feito"`, `"done"`, `"fazendo"`, `"todo"` e `"pendente"`.
-3. **Ferramenta `remover_tarefa` com arquivamento seguro:** arquiva o card por padrão (`excluir_definitivo=False`) e só apaga permanentemente quando confirmado pelo usuário.
-4. **Tratamento de erros em todas as ferramentas:** todas as funções em `trello_service.py` usam `try/except` e retornam um dicionário estruturado (`{"status": "ok" | "erro", ...}`).
-5. **Conexão centralizada e validada:** `get_trello_client()` e `get_board()` eliminam repetição de código e validam variáveis ausentes no `.env`.
-6. **Suporte a múltiplos quadros:** parâmetro opcional `board_name` em todas as operações (padrão `DIO` ou `TRELLO_DEFAULT_BOARD`) e nova ferramenta `listar_quadros()`.
-7. **Guardrail de entrada (`guardrails.py`):** bloqueio determinístico via `before_model_callback` sem consumir cota do modelo.
+3. **Ferramenta `remover_tarefa` com trava determinística no código:** arquiva o card por padrão (`excluir_definitivo=False`). Para exclusão permanente, além da instrução do agente, a própria função Python exige `confirmacao_exclusao="CONFIRMAR EXCLUSAO"` — caso contrário retorna `status="confirmacao_necessaria"` e não apaga o card.
+4. **Desambiguação de tarefas duplicadas (`card_id`):** `mudar_status_tarefa` e `remover_tarefa` verificam todos os cards compatíveis; se houver mais de um card com o mesmo nome e nenhum `card_id` for informado, retornam `status="ambiguo"` com a lista de opções (`id`, `nome`, `status`) sem alterar nenhum card.
+5. **Tratamento de erros em todas as ferramentas:** todas as funções em `trello_service.py` usam `try/except` e retornam um dicionário estruturado (`{"status": "ok" | "erro" | "ambiguo" | "confirmacao_necessaria", ...}`).
+6. **Conexão centralizada e múltiplos quadros:** `get_trello_client()`, `get_board(board_name)` e `listar_quadros()` eliminam repetição de código, validam variáveis ausentes no `.env` e suportam múltiplos quadros (padrão `DIO` ou `TRELLO_DEFAULT_BOARD`).
+7. **Filtro determinístico de entrada (`guardrails.py`):** camada inicial leve via `before_model_callback` que bloqueia padrões explícitos sem consumir cota do modelo.
 
 ---
 
@@ -123,7 +134,7 @@ ruff check agenttaskmanager tests
 pytest --cov=agenttaskmanager --cov-report=term-missing
 ```
 
-Resultado validado localmente: **25 testes passando, 100% de cobertura (153/153 statements)** e **0 alertas no Ruff**.
+Resultado validado localmente (testes unitários com mocks — não inclui testes de integração ao vivo contra Gemini/Trello no CI): **33 testes passando, 100% de cobertura (172/172 statements)** e **0 alertas no Ruff**.
 
 ---
 
