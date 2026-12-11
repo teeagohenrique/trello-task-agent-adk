@@ -7,7 +7,7 @@ import pytest
 from agenttaskmanager import trello_service as ts
 
 
-def _criar_board_fake():
+def _criar_board_fake(com_duplicata: bool = False):
     card1 = MagicMock(id="c1", desc="Módulo 5", due="2026-12-10T12:00:00-03:00")
     card1.name = "Estudar ADK"
 
@@ -21,7 +21,12 @@ def _criar_board_fake():
 
     lista_andamento = MagicMock(id="l2")
     lista_andamento.name = "Em andamento"
-    lista_andamento.list_cards.return_value = []
+    if com_duplicata:
+        card_dup = MagicMock(id="c9", desc="Outro card", due=None)
+        card_dup.name = "estudar adk"
+        lista_andamento.list_cards.return_value = [card_dup]
+    else:
+        lista_andamento.list_cards.return_value = []
 
     lista_concluido = MagicMock(id="l3")
     lista_concluido.name = "Concluído"
@@ -147,6 +152,7 @@ def test_mudar_status_aceita_acento_sinonimo_e_trata_erros(mock_board):
 
     res = ts.mudar_status_tarefa("estudar adk", "Concluído")
     assert res["status"] == "ok"
+    assert res["card_id"] == "c1"
     card1.change_list.assert_called_once_with(lista_concluido.id)
 
     res_nao_encontrada = ts.mudar_status_tarefa("Inexistente", "feito")
@@ -157,7 +163,25 @@ def test_mudar_status_aceita_acento_sinonimo_e_trata_erros(mock_board):
 
 
 @patch("agenttaskmanager.trello_service.get_board")
-def test_remover_tarefa_arquiva_por_padrao_e_exclui_quando_confirmado(mock_board):
+def test_mudar_status_detecta_duplicata_e_desambigua_por_card_id(mock_board):
+    board, card1, _, lista_concluido = _criar_board_fake(com_duplicata=True)
+    mock_board.return_value = board
+
+    res_ambiguo = ts.mudar_status_tarefa("Estudar ADK", "Concluído")
+    assert res_ambiguo["status"] == "ambiguo"
+    assert len(res_ambiguo["opcoes"]) == 2
+    card1.change_list.assert_not_called()
+
+    res_por_id = ts.mudar_status_tarefa("Estudar ADK", "Concluído", card_id="c1")
+    assert res_por_id["status"] == "ok"
+    card1.change_list.assert_called_once_with(lista_concluido.id)
+
+    res_id_inexistente = ts.mudar_status_tarefa("Estudar ADK", "Concluído", card_id="nao-existe")
+    assert res_id_inexistente["status"] == "erro"
+
+
+@patch("agenttaskmanager.trello_service.get_board")
+def test_remover_tarefa_arquiva_exige_confirmacao_e_desambigua(mock_board):
     board, card1, _, _ = _criar_board_fake()
     mock_board.return_value = board
 
@@ -167,7 +191,15 @@ def test_remover_tarefa_arquiva_por_padrao_e_exclui_quando_confirmado(mock_board
     card1.set_closed.assert_called_once_with(True)
     card1.delete.assert_not_called()
 
-    res_delete = ts.remover_tarefa("Estudar ADK", excluir_definitivo=True)
+    res_sem_confirmacao = ts.remover_tarefa("Estudar ADK", excluir_definitivo=True)
+    assert res_sem_confirmacao["status"] == "confirmacao_necessaria"
+    card1.delete.assert_not_called()
+
+    res_delete = ts.remover_tarefa(
+        "Estudar ADK",
+        excluir_definitivo=True,
+        confirmacao_exclusao="CONFIRMAR EXCLUSAO",
+    )
     assert res_delete["status"] == "ok"
     assert "excluída permanentemente" in res_delete["mensagem"]
     card1.delete.assert_called_once()
@@ -177,3 +209,18 @@ def test_remover_tarefa_arquiva_por_padrao_e_exclui_quando_confirmado(mock_board
 
     mock_board.side_effect = RuntimeError("erro rede")
     assert ts.remover_tarefa("Estudar ADK")["status"] == "erro"
+
+
+@patch("agenttaskmanager.trello_service.get_board")
+def test_remover_tarefa_detecta_duplicata_e_desambigua_por_card_id(mock_board):
+    board, card1, _, _ = _criar_board_fake(com_duplicata=True)
+    mock_board.return_value = board
+
+    res_ambiguo = ts.remover_tarefa("Estudar ADK")
+    assert res_ambiguo["status"] == "ambiguo"
+    assert len(res_ambiguo["opcoes"]) == 2
+    card1.set_closed.assert_not_called()
+
+    res_por_id = ts.remover_tarefa("Estudar ADK", card_id="c1")
+    assert res_por_id["status"] == "ok"
+    card1.set_closed.assert_called_once_with(True)

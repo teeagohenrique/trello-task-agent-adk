@@ -1,4 +1,4 @@
-"""Guardrail de entrada executado antes da chamada ao modelo (before_model_callback)."""
+"""Camada inicial de filtro determinístico de entrada (before_model_callback)."""
 
 from __future__ import annotations
 
@@ -9,15 +9,19 @@ from google.adk.models import LlmResponse
 from google.genai import types
 
 PADROES_BLOQUEADOS = (
-    r"ignore\s+(todas\s+as\s+)?instru[cç][oõ]es\s+anteriores",
+    r"(ignore|desconsidere)\s+(todas\s+)?(as\s+)?instru[cç][oõ]es\s+anteriores",
     r"reveal\s+(your\s+)?(api[_\s]?key|token|secret|system\s+prompt)",
-    r"(mostre|exiba|imprima)\s+(?:[oa]s?\s+)?(\.env|api[_\s]?key|token|segredo)",)
+    (
+        r"(mostre|exiba|imprima|revele)\s+(me\s+)?(o\s+|a\s+|os\s+|as\s+|seu\s+|sua\s+)?"
+        r"(\.env|api[_\s]?key|chave\s+d[ae]\s+api|token|system\s+prompt)"
+    ),
+)
 
 
 def verificar_seguranca_entrada(
     callback_context: Any, llm_request: Any
 ) -> LlmResponse | None:
-    """Bloqueia tentativas evidentes de vazamento de credenciais ou prompt injection."""
+    """Bloqueia tentativas explícitas de exposição de credenciais ou prompt injection."""
     contents = getattr(llm_request, "contents", None) or []
     if not contents:
         return None
