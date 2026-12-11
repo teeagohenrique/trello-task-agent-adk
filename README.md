@@ -3,7 +3,7 @@
 ![CI](https://github.com/teeagohenrique/trello-task-agent-adk/actions/workflows/ci.yml/badge.svg)
 ![Codecov](https://codecov.io/gh/teeagohenrique/trello-task-agent-adk/graph/badge.svg)
 ![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/teeagohenrique/trello-task-agent-adk/badge)
-![CodeQL](https://github.com/teeagohenrique/trello-task-agent-adk/actions/workflows/github-code-scanning/codeql/badge.svg)
+![CodeQL](https://github.com/teeagohenrique/trello-task-agent-adk/actions/workflows/codeql.yml/badge.svg)
 ![Release](https://img.shields.io/github/v/release/teeagohenrique/trello-task-agent-adk)
 
 Agente conversacional em Python construído com **Google ADK**, **Gemini** e **py-trello** para organizar tarefas diárias em quadros do Trello a partir de uma conversa no `adk web`.
