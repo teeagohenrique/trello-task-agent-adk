@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 
 from google.adk.agents.llm_agent import Agent
+from google.adk.tools import FunctionTool
 
 from .guardrails import verificar_seguranca_entrada
 from .trello_service import (
@@ -103,12 +104,28 @@ agente_04_fluxo = Agent(
     before_model_callback=verificar_seguranca_entrada,
 )
 
+def exige_aprovacao_exclusao(
+    nome_da_task: str = "",
+    excluir_definitivo: bool = False,
+    board_name: str = "",
+    card_id: str = "",
+    confirmacao_exclusao: str = "",
+) -> bool:
+    """Exige aprovação humana nativa do ADK apenas para exclusão definitiva."""
+    return bool(excluir_definitivo)
+
+
+remover_tarefa_tool = FunctionTool(
+    remover_tarefa,
+    require_confirmation=exige_aprovacao_exclusao,
+)
+
 agente_05_governanca = Agent(
     model=MODEL_NAME,
     name="agente_05_governanca",
     description=(
         "[05 - Governança e Remoção Segura] Arquiva tarefas por padrão ou exclui "
-        "permanentemente apenas após confirmação explícita do usuário."
+        "permanentemente apenas após aprovação humana nativa do ADK."
     ),
     instruction="""
     Você é o Agente 05 (Governança e Remoção Segura).
@@ -116,13 +133,13 @@ agente_05_governanca = Agent(
 
     Regras:
     - Por padrão, chame remover_tarefa com excluir_definitivo=False (arquivamento reversível).
-    - Se o usuário pedir para apagar/excluir permanentemente, peça confirmação explícita primeiro e só então chame remover_tarefa com excluir_definitivo=True e confirmacao_exclusao='CONFIRMAR EXCLUSAO'.
+    - Se o usuário pedir para apagar/excluir permanentemente, chame remover_tarefa com excluir_definitivo=True e confirmacao_exclusao='CONFIRMAR EXCLUSAO' — o runtime do ADK exibirá o portão de aprovação humana antes de executar a exclusão.
     - Se a ferramenta retornar status='ambiguo', liste as opções (com id e status atual) e pergunte qual card o usuário deseja remover.
     - Se retornar status='confirmacao_necessaria', explique ao usuário que a exclusão permanente precisa de confirmação explícita.
     - Nunca confirme a remoção sem receber status='ok' da ferramenta.
     - Se retornar status='erro', informe claramente o motivo ao usuário.
     """,
-    tools=[remover_tarefa],
+    tools=[remover_tarefa_tool],
     before_model_callback=verificar_seguranca_entrada,
 )
 

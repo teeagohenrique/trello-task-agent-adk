@@ -8,7 +8,7 @@
 
 Agente conversacional em Python construído com **Google ADK**, **Gemini** e **py-trello** para organizar tarefas diárias em quadros do Trello a partir de uma conversa no `adk web`.
 
-Desenvolvido como entrega do Desafio Final do Bootcamp **Criando Agentes de IA (DIO)**, partindo da base da aula e evoluindo para uma arquitetura modular multi-agente com 100% de cobertura de testes unitários (com mocks) e versionamento semântico (**SemVer — `v1.1.0`**).
+Desenvolvido como entrega do Desafio Final do Bootcamp **Criando Agentes de IA (DIO)**, partindo da base da aula e evoluindo para uma arquitetura modular multi-agente com 100% de cobertura de testes unitários (com mocks) e versionamento semântico (**SemVer — `v1.2.0`**).
 
 ---
 
@@ -22,7 +22,7 @@ flowchart TD
     A0 --> A2["02 · agente_02_captura\n(adicionar_tarefa)"]
     A0 --> A3["03 · agente_03_radar [somente leitura]\n(listar_tarefas, listar_quadros)"]
     A0 --> A4["04 · agente_04_fluxo\n(mudar_status_tarefa + card_id)"]
-    A0 --> A5["05 · agente_05_governanca\n(remover_tarefa + trava em código)"]
+    A0 --> A5["05 · agente_05_governanca\n(FunctionTool + require_confirmation nativo)"]
 ```
 
 O sistema foi estruturado com um orquestrador (`00`) e 5 subagentes especialistas (`01` a `05`), separando responsabilidades de leitura, escrita e remoção segura:
@@ -44,7 +44,7 @@ Todos os agentes contam com `before_model_callback` (`verificar_seguranca_entrad
 
 1. **Correção do bug de data (`-1 dia`):** `normalizar_data_trello()` fixa o horário em `12:00:00-03:00` (BRT), evitando que a API do Trello interprete datas sem hora como `00:00 UTC` (que viravam `21:00` do dia anterior no Brasil).
 2. **Normalização de acentos e sinônimos:** `normalizar_texto()` + `STATUS_ALIASES` aceitam `"Concluído"` com acento e variações como `"feito"`, `"done"`, `"fazendo"`, `"todo"` e `"pendente"`.
-3. **Ferramenta `remover_tarefa` com trava determinística no código:** arquiva o card por padrão (`excluir_definitivo=False`). Para exclusão permanente, além da instrução do agente, a própria função Python exige `confirmacao_exclusao="CONFIRMAR EXCLUSAO"` — caso contrário retorna `status="confirmacao_necessaria"` e não apaga o card.
+3. **Confirmação humana nativa do ADK + trava determinística no código (`remover_tarefa`):** arquiva o card por padrão (`excluir_definitivo=False`) sem atrito. Para exclusão permanente (`excluir_definitivo=True`), a ferramenta é registrada via `FunctionTool(remover_tarefa, require_confirmation=exige_aprovacao_exclusao)`, pausando a execução **fora do modelo** até aprovação humana na interface do ADK — somada à validação `confirmacao_exclusao="CONFIRMAR EXCLUSAO"` na função Python.
 4. **Desambiguação de tarefas duplicadas (`card_id`):** `mudar_status_tarefa` e `remover_tarefa` verificam todos os cards compatíveis; se houver mais de um card com o mesmo nome e nenhum `card_id` for informado, retornam `status="ambiguo"` com a lista de opções (`id`, `nome`, `status`) sem alterar nenhum card.
 5. **Tratamento de erros em todas as ferramentas:** todas as funções em `trello_service.py` usam `try/except` e retornam um dicionário estruturado (`{"status": "ok" | "erro" | "ambiguo" | "confirmacao_necessaria", ...}`).
 6. **Conexão centralizada e múltiplos quadros:** `get_trello_client()`, `get_board(board_name)` e `listar_quadros()` eliminam repetição de código, validam variáveis ausentes no `.env` e suportam múltiplos quadros (padrão `DIO` ou `TRELLO_DEFAULT_BOARD`).
@@ -134,7 +134,7 @@ ruff check agenttaskmanager tests
 pytest --cov=agenttaskmanager --cov-report=term-missing
 ```
 
-Resultado validado localmente (testes unitários com mocks — não inclui testes de integração ao vivo contra Gemini/Trello no CI): **33 testes passando, 100% de cobertura (172/172 statements)** e **0 alertas no Ruff**.
+Resultado validado localmente (testes unitários com mocks — não inclui testes de integração ao vivo contra Gemini/Trello no CI): **34 testes passando, 100% de cobertura (176/176 statements)** e **0 alertas no Ruff**.
 
 ---
 
